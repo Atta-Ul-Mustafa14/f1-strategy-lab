@@ -1,15 +1,34 @@
-"""Writes SAMPLE (synthetic) data so the dashboard can be previewed. Real data comes from etl.py + eda.py."""
-import json
-import numpy as np
-r = np.random.default_rng(1)
-slope = {"SOFT": 0.09, "MEDIUM": 0.05, "HARD": 0.03}
-deg = {c: [[a, round(float(s * a + r.normal(0, .04)), 3)] for a in range(1, 31 if c != "SOFT" else 21)] for c, s in slope.items()}
-teams = [f"Team {x}" for x in "ABCDEFGH"]
-pits = [{"team": t, "median": round(21 + .35 * i + float(r.normal(0, .1)), 2), "n": 60 + i} for i, t in enumerate(teams)]
-d = {"demo": True, "generated": "sample", "years": [2023, 2024, 2025],
-     "health": {"sessions": 72, "laps": 78000, "stints": 4100, "pit": 3300, "weather": 9800, "rejected": 412, "rejection_rate": 0.43},
-     "degradation": deg, "pit_by_team": pits,
-     "pace_by_stops": [{"stops": 0, "pace": .9, "n": 90}, {"stops": 1, "pace": .15, "n": 900}, {"stops": 2, "pace": -.05, "n": 700}, {"stops": 3, "pace": .2, "n": 80}],
-     "pace_by_temp": [{"band": b, "pace": round(float(.02 * (b - 35) + r.normal(0, .03)), 3)} for b in range(20, 55, 5)],
-     "compound_by_rain": {"Dry": {"SOFT": 28, "MEDIUM": 41, "HARD": 31}, "Rain": {"INTERMEDIATE": 62, "WET": 18, "MEDIUM": 12, "HARD": 8}}}
-json.dump(d, open("public/data.json", "w"))
+"""
+demo.py - build SAMPLE dashboard data with no internet connection.
+
+Run:  python pipeline/demo.py
+Then: python pipeline/server.py        ->  open http://localhost:8000
+
+It runs the real pipeline (extract -> transform -> load) against fake_api.py: 3 synthetic 2024
+races with 6 drivers. The numbers only LOOK like F1 data; the point is to preview every chart, the
+Expand tabs, the track map and the Refresh button. It writes into public/data/ and a temporary
+database, so your real data (if any) in data/f1.db is untouched - but public/data/ IS overwritten.
+"""
+import shutil
+import tempfile
+from pathlib import Path
+
+import config
+import extract
+import fake_api
+import run
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp())
+    config.CACHE_DIR, config.DB_PATH = tmp / "cache", tmp / "demo.db"
+    config.YEARS, config.INCLUDE_CURRENT_YEAR, config.LOCATION_YEARS = [2024], False, [2024]
+    if config.OUT_DIR.exists():
+        shutil.rmtree(config.OUT_DIR)
+    extract.get = fake_api.get                       # replace the real HTTP function
+    print(run.refresh())
+    print(f"\nDemo data written to {config.OUT_DIR}")
+
+
+if __name__ == "__main__":
+    main()
