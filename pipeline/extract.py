@@ -54,6 +54,15 @@ def get(endpoint, fresh=False, _post=None, **params):
         except requests.RequestException:
             time.sleep(5 * (attempt + 1))
             continue
+        
+        # --- NEW: Handle 5xx Server Errors (500, 502, 503, etc.) ---
+        # If the OpenF1 server is having an internal issue, we catch it here before
+        # it reaches the generic raise_for_status() which would crash the pipeline.
+        if r.status_code >= 500:
+            time.sleep(10 * (attempt + 1))  # Exponential backoff: 10s, 20s, 30s...
+            continue
+        # -----------------------------------------------------------
+
         if r.status_code == 429:                                       # "slow down" -> back off, retry
             time.sleep(10 * (attempt + 1))
             continue
