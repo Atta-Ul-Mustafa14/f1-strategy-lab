@@ -27,6 +27,10 @@ import config
 _last_call = 0.0
 
 
+class AccessDenied(Exception):
+    """OpenF1 answered 401/403: it refuses unauthenticated requests (e.g. during a live session)."""
+
+
 def get(endpoint, fresh=False, _post=None, **params):
     """
     GET one OpenF1 endpoint and return the decoded JSON list.
@@ -54,18 +58,14 @@ def get(endpoint, fresh=False, _post=None, **params):
         except requests.RequestException:
             time.sleep(5 * (attempt + 1))
             continue
-        
-        # --- NEW: Handle 5xx Server Errors (500, 502, 503, etc.) ---
-        # If the OpenF1 server is having an internal issue, we catch it here before
-        # it reaches the generic raise_for_status() which would crash the pipeline.
-        if r.status_code >= 500:
-            time.sleep(10 * (attempt + 1))  # Exponential backoff: 10s, 20s, 30s...
-            continue
-        # -----------------------------------------------------------
-
         if r.status_code == 429:                                       # "slow down" -> back off, retry
             time.sleep(10 * (attempt + 1))
             continue
+        if r.status_code in (401, 403):                                # not allowed: do NOT retry or cache
+            said = " ".join((getattr(r, "text", "") or "").split())[:200]          # the server's own explanation
+            raise AccessDenied(f"OpenF1 refused the request (HTTP {r.status_code}). Server said: "
+                               f"{said or '(no message)'}. Live sessions and real-time data need a paid OpenF1 "
+                               "account; historical data does not. Nothing was changed - try again after the session has ended.")
         if r.status_code == 404:                                       # OpenF1 uses 404 for "no rows"
             data = []
             break

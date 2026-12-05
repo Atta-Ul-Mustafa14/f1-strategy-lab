@@ -667,6 +667,7 @@ function drawRefresh() {
     if (res.remaining) text += ` ${res.remaining} more waiting: click Refresh again.`;
     if (res.waiting.length) text += ` Not published yet: ${res.waiting.join(', ')}.`;
     if (res.errors.length) text += ` Problems: ${res.errors.join('; ')}.`;
+    if (res.blocked) text += ` ⚠ ${res.blocked}`;
   }
   const updated = S.index ? `Data updated ${new Date(S.index.generated).toLocaleString()}` : 'No data yet';
   box.replaceChildren(

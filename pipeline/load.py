@@ -119,21 +119,75 @@ def race_file_exists(k):
     return (config.OUT_DIR / f"race_{k}.json").exists()
 
 
-def write_index():
-    """index.json = the only file the website loads at start-up: every race, its drivers and quality counts."""
-    idx = {"schema_version": config.SCHEMA_VERSION,
-           "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "years": [], "sessions": {},
-           "config": {"fuel_correction_s_per_lap": config.FUEL_CORR_S_PER_LAP, "slow_lap_factor": config.SLOW_LAP_FACTOR,
-                      "pit_max_s": config.PIT_MAX_S, "loc_step_s": config.LOC_STEP_S}}
-    for s in all_sessions().to_dict("records"):
-        f = config.OUT_DIR / f"race_{int(s['session_key'])}.json"
-        if not f.exists():
+def published_sessions():
+    """
+    Session keys that already have a valid race JSON in OUT_DIR - for example files pulled from git.
+    The refresh treats these as complete, so a fresh clone (no database, no cache) only downloads
+    races that are genuinely new.
+    """
+    keys = set()
+    for f in config.OUT_DIR.glob("race_*.json"):
+        try:
+            race = json.loads(f.read_text())
+        except ValueError:
             continue
-        race = json.loads(f.read_text())
-        idx["sessions"].setdefault(str(race["year"]), []).append({
+        if race.get("schema_version") == config.SCHEMA_VERSION:
+            keys.add(int(race["session_key"]))
+    return keys
+
+
+def forget_year(year):
+    """Delete everything stored for one year (database rows + JSON files) so it is loaded again."""
+    con = connect()
+    keys = [int(r[0]) for r in con.execute("SELECT session_key FROM sessions WHERE year=?", (int(year),))]
+    for k in keys:
+        for name in all_cols():
+            con.execute(f"DELETE FROM [{name}] WHERE session_key=?", (k,))
+    con.commit()
+    con.close()
+    for f in list(config.OUT_DIR.glob("race_*.json")):
+        try:
+            race = json.loads(f.read_text())
+        except ValueError:
+            continue
+        if int(race.get("year", -1)) == int(year):
+            k = race["session_key"]
+            for name in (f"race_{k}.json", f"rejected_{k}.json", f"track_{k}.json"):
+                (config.OUT_DIR / name).unlink(missing_ok=True)
+
+
+def write_index():
+    """
+    index.json = the only file the website loads at start-up. It is built from the race_*.json files
+    that exist (NOT from the local database), so a teammate's incomplete database can never shrink it.
+    It is only rewritten when its content changed, so a run with nothing new leaves it untouched.
+    """
+    sessions = {}
+    for f in sorted(config.OUT_DIR.glob("race_*.json")):
+        try:
+            race = json.loads(f.read_text())
+        except ValueError:
+            continue
+        if race.get("schema_version") != config.SCHEMA_VERSION:
+            continue                                         # old layout: run  run.py --rebuild
+        sessions.setdefault(str(race["year"]), []).append({
             "session_key": race["session_key"], "name": race["name"], "circuit": race["circuit"],
             "country": race["country"], "date": race["date"], "file": f.name, "drivers": race["drivers"],
             "quality": race["quality"], "has": {t: q["received"] > 0 for t, q in race["quality"].items()}})
-    idx["years"] = sorted(int(y) for y in idx["sessions"])
+    for y in sessions:
+        sessions[y].sort(key=lambda r: r["date"] or "")
+    body = {"schema_version": config.SCHEMA_VERSION, "years": sorted(int(y) for y in sessions), "sessions": sessions,
+            "config": {"fuel_correction_s_per_lap": config.FUEL_CORR_S_PER_LAP, "slow_lap_factor": config.SLOW_LAP_FACTOR,
+                       "pit_max_s": config.PIT_MAX_S, "loc_step_s": config.LOC_STEP_S}}
+    path = config.OUT_DIR / "index.json"
+    if path.exists():
+        try:
+            old = json.loads(path.read_text())
+            generated = old.pop("generated", None)
+            if old == body and generated:
+                return {**body, "generated": generated}     # nothing changed: leave the file alone
+        except ValueError:
+            pass
+    idx = {**body, "generated": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     write_json("index.json", idx)
     return idx
