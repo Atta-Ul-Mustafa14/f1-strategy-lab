@@ -7,8 +7,10 @@ numbers, so the code and its explanation can never disagree. Values are read at 
 """
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
 # Where state lives. Default = inside the project. On a host with a persistent disk, set the
 # environment variable F1_STATE_DIR to that disk's mount path so data survives restarts.
 STATE_DIR = Path(os.environ.get("F1_STATE_DIR", ROOT))
@@ -18,7 +20,7 @@ OUT_DIR = (STATE_DIR / "out") if "F1_STATE_DIR" in os.environ else ROOT / "publi
 PUBLIC_DIR = ROOT / "public"                          # the dashboard (HTML/JS/CSS)
 
 # ---- API (extract) -------------------------------------------------------------
-BASE_URL = "https://api.openf1.org/v1"
+BASE_URL = os.environ.get("OPENF1_BASE_URL")      # set in the .env file
 REQUEST_GAP_S = 2.2          # seconds between calls (~27/min, under OpenF1's rate limit)
 MAX_RETRIES = 6
 

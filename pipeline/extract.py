@@ -46,6 +46,8 @@ def get(endpoint, fresh=False, _post=None, **params):
     if not fresh and cache_file.exists():
         return json.loads(cache_file.read_text())
 
+    if not config.BASE_URL:
+        raise RuntimeError("OPENF1_BASE_URL is not set. Create a .env file in the project root with: OPENF1_BASE_URL=https://api.openf1.org/v1")
     url = f"{config.BASE_URL}/{endpoint}?" + urlencode(params, safe="<>:")
     data = None
     for attempt in range(config.MAX_RETRIES):
