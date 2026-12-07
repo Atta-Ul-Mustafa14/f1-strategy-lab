@@ -38,7 +38,7 @@ def _session_row(s, names):
 
 
 def build_and_write(k):
-    """TRANSFORM + LOAD(json) for one stored session. Skipped when the session has no laps."""
+    """TRANSFORM + LOAD(json) for one stored session. Skipped when the session has no laps"""
     T = load.read_session(k)
     if T["laps"].empty:
         return False
